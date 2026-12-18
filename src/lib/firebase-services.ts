@@ -31,6 +31,22 @@ import { User, Order, Notification } from './types'
 export const FIN_CODE_TAKEN = 'app/fin-code-taken'
 
 /**
+ * Гейт регистрации.
+ *
+ * `createUserWithEmailAndPassword` логинит пользователя сразу же, то есть
+ * задолго до того, как в Firestore появится документ `users/{uid}`. Слушатель
+ * `onAuthStateChanged` в этот момент видит аутентифицированный аккаунт без
+ * профиля — и, пока гейта не было, разлогинивал человека прямо посреди
+ * регистрации: профиль уже не создавался (запись шла без токена), а email и
+ * FIN-код оставались занятыми навсегда.
+ */
+let registrationGate: Promise<void> | null = null
+
+/** Разрешается, когда регистрация дописала профиль (или откатилась). */
+export const whenRegistrationSettles = (): Promise<void> =>
+  registrationGate ?? Promise.resolve()
+
+/**
  * Приводит значение из Firestore к миллисекундам.
  *
  * Раньше при отсутствующем значении возвращался Date.now(), из-за чего заказ
@@ -104,6 +120,21 @@ export const authService = {
    * предварительная проверка всегда «разрешала» любой дубликат.
    */
   async register(email: string, password: string, userData: Omit<User, 'id'>) {
+    // Гейт ставится до создания аккаунта: позже уже поздно — слушатель auth
+    // сработает раньше, чем мы успеем о себе заявить.
+    let releaseGate!: () => void
+    registrationGate = new Promise<void>((resolve) => { releaseGate = resolve })
+
+    try {
+      return await this.createAccount(email, password, userData)
+    } finally {
+      registrationGate = null
+      releaseGate()
+    }
+  },
+
+  /** Тело регистрации; вызывается только из `register`, под гейтом. */
+  async createAccount(email: string, password: string, userData: Omit<User, 'id'>) {
     const userCredential = await createUserWithEmailAndPassword(auth, email, password)
     const firebaseUser = userCredential.user
     const userId = firebaseUser.uid

@@ -108,6 +108,10 @@ src/
 │   └── utils.ts        # Helper functions
 ├── App.tsx             # Main application component
 └── index.css           # Global styles
+functions/              # Cloud Functions (Node 22, ESM)
+├── index.js            # weeklyMaintenance schedule + wiring
+├── maintenance.js      # Orphan cleanup logic (auth/db injected)
+└── maintenance.test.js # node --test, runs on fakes
 ```
 
 ## 🔐 Security
@@ -139,6 +143,60 @@ from `dist`, the worker only handles not-found paths). Firebase project:
 
 `VITE_*` variables are inlined by Vite **at build time**, so they must exist in
 the Cloudflare build environment — not only in a local `.env`.
+
+## 🧹 Weekly database maintenance
+
+Registration spans three systems — a Firebase Auth account, a FIN reservation in
+`fin_index`, and the profile in `users`. If it breaks halfway (closed tab, lost
+network, a client deleted by hand from the Console), an **orphan** is left
+behind: an auth account with no profile holds its email forever, and a stale
+`fin_index` entry holds its FIN forever. The person can then register with
+neither, and sees no reason why. The in-app rollback in `register()` only covers
+breaks that happen while the tab is alive; the rest needs an outside sweep.
+
+`functions/` holds that sweep as a scheduled Cloud Function
+(`weeklyMaintenance`, every Monday 03:00 Europe/Warsaw). Listing and deleting
+other people's auth accounts is Admin SDK only, so this cannot live in the
+client. It deletes:
+
+- auth accounts with no `users/{uid}` profile,
+- `fin_index` entries whose owner no longer exists — including accounts removed
+  in the same run, so the FIN is freed immediately rather than a week later,
+- notifications belonging to users who no longer exist.
+
+It only **reports** (never deletes) orders of missing users and profiles whose
+auth account is gone: those are real commercial and personal data, so what
+happens to them is a human decision. Each run writes a report to
+`maintenance_runs/{timestamp}`, readable by admins.
+
+Anything newer than `MAINTENANCE_GRACE_HOURS` (default 24) is left alone — a
+registration in progress looks exactly like an orphan for a few seconds.
+
+### Setup
+
+Scheduled functions require the **Blaze** plan (Cloud Functions + Cloud
+Scheduler); on Spark the deploy fails.
+
+Run from the repository root. `--prefix` is deliberate: `cd functions && ...`
+is a parse error in Windows PowerShell, which has no `&&`.
+
+```bash
+npm --prefix functions install
+npm --prefix functions test        # logic checks, no emulator needed
+firebase deploy --only functions   # needs .firebaserc, already committed
+```
+
+Copy `functions/.env.example` to `functions/.env` before the first deploy
+(`Copy-Item functions/.env.example functions/.env` in PowerShell) — that file
+carries `MAINTENANCE_DRY_RUN` and `MAINTENANCE_GRACE_HOURS` and is gitignored.
+
+`MAINTENANCE_DRY_RUN` ships as `true`: the first run only counts and reports.
+Check `maintenance_runs` or `firebase functions:log --only weeklyMaintenance`,
+confirm the list is what you expect, then set it to `false` in `functions/.env`
+and redeploy. Account deletion is irreversible.
+
+To trigger a run without waiting for Monday, use **Force run** on the
+`firebase-schedule-weeklyMaintenance-europe-west1` job in Cloud Scheduler.
 
 ## 🆘 Support
 

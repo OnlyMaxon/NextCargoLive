@@ -17,7 +17,8 @@ import {
   authService,
   ordersService,
   notificationsService,
-  usersService
+  usersService,
+  whenRegistrationSettles
 } from '@/lib/firebase-services'
 import { toast } from 'sonner'
 import { useTranslation, translations } from '@/lib/i18n'
@@ -92,6 +93,15 @@ function App() {
           resetSession()
           return
         }
+
+        // Регистрация логинит аккаунт раньше, чем создаёт users/{uid}. Без
+        // этого ожидания слушатель читал ещё не существующий профиль, считал
+        // аккаунт битым и разлогинивал человека посреди регистрации.
+        await whenRegistrationSettles()
+
+        // Регистрация могла откатиться и удалить аккаунт — тогда это событие
+        // уже неактуально, а следующее (с null) сбросит сессию само.
+        if (auth.currentUser?.uid !== firebaseUser.uid) return
 
         const userData = await authService.getUserData(firebaseUser.uid)
 

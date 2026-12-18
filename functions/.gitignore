@@ -1,0 +1,5 @@
+node_modules/
+# Значения параметров Cloud Functions: не секреты, но окружение у каждого своё.
+.env
+.env.*
+!.env.example
