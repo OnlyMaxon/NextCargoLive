@@ -24,7 +24,7 @@ export function Instructions() {
   const warehouseData = {
     name: 'NextCargo Logistics',
     address: 'Michała Bałuckiego 34/19, 02-557 Warszawa, Poland',
-    phone1: '+48 787 372 555',
+    phone1: '+48 508 902 209',
     email: 'warehouse@nextcargo.eu',
     workHours: '08:00 - 18:00 (Pon - Pt)',
     openingHours: 'Monday - Friday: 08:00 - 18:00 (GMT+1)'
